@@ -16,7 +16,7 @@ window.D2Lite = (function () {
   const OPS = ['<->', '->', '<-', '--'];
 
   class D2Error extends Error {
-    constructor(msg, line) { super(msg); this.line = line; }
+    constructor(key, args, line) { super(key); this.key = key; this.args = args; this.line = line; }
   }
 
   function parse(src) {
@@ -27,8 +27,9 @@ window.D2Lite = (function () {
     let line = 1;
     let depth = 0;
 
-    const err = (msg, l = line) => { throw new D2Error(msg, l); };
-    const show = ch => (ch === undefined ? 'end of input' : ch === '\n' ? 'end of line' : `"${ch}"`);
+    // Errors carry a message key + args; the UI turns them into text (see i18n.js).
+    const err = (key, ...args) => { throw new D2Error(key, args, line); };
+    const errAt = (l, key, ...args) => { throw new D2Error(key, args, l); };
 
     function skipInline() {
       while (i < n) {
@@ -54,7 +55,7 @@ window.D2Lite = (function () {
       const q = src[i++];
       const s = i;
       while (i < n && src[i] !== q && src[i] !== '\n') i++;
-      if (src[i] !== q) err('Unclosed quote');
+      if (src[i] !== q) err('unclosedQuote');
       return src.slice(s, i++);
     }
 
@@ -77,14 +78,14 @@ window.D2Lite = (function () {
       while (src[i] === '.') {
         i++;
         const p = ident();
-        if (p === null) err('Expected a name after "."');
+        if (p === null) err('nameAfterDot');
         parts.push(p);
       }
       return parts;
     }
 
     function endpoint(parts) {
-      if (parts.length > 2) err(`"${parts.join('.')}" has too many parts — use table or table.column`);
+      if (parts.length > 2) err('tooManyParts', parts.join('.'));
       return { table: parts[0], col: parts[1] || null };
     }
 
@@ -105,19 +106,19 @@ window.D2Lite = (function () {
       const k = keys.join('.');
       if (k === 'source-arrowhead.shape' || k === 'target-arrowhead.shape') {
         if (!SHAPES.includes(v)) {
-          err(`Unknown arrowhead shape "${v}". Crow's foot shapes are: ${CROWS_FOOT.join(', ')}`);
+          err('unknownShape', v, CROWS_FOOT.join(', '));
         }
         conn[k[0] === 's' ? 'src' : 'dst'] = v;
         return;
       }
       if (k === 'source-arrowhead' || k === 'target-arrowhead') {
-        if (SHAPES.includes(v)) err(`"${k}: ${v}" sets the arrowhead's label, not its shape. Write ${k}.shape: ${v}`);
+        if (SHAPES.includes(v)) err('labelNotShape', k, v);
         return; // arrowhead label
       }
       if (k === 'label') { conn.label = v; return; }
       if (/^((source|target)-arrowhead\.)?(label|style\..+)$/.test(k) || /^style\..+$/.test(k)) return;
-      if (k === 'shape') err('"shape" belongs to tables, not connections. Did you mean source-arrowhead.shape?');
-      err(`Unknown connection property "${k}"`);
+      if (k === 'shape') err('shapeOnConn');
+      err('unknownProp', k);
     }
 
     function block(conn, prefix) {
@@ -126,12 +127,12 @@ window.D2Lite = (function () {
       depth++;
       for (;;) {
         skipAll();
-        if (i >= n) err('Missing closing "}"', open);
+        if (i >= n) errAt(open, 'missingClose');
         if (src[i] === '}') { i++; depth--; return; }
         const k = path();
-        if (!k) err(`Unexpected ${show(src[i])} inside { }`);
+        if (!k) err('unexpectedInBlock', src[i]);
         skipInline();
-        if (src[i] !== ':') err(`Expected ":" after "${k.join('.')}"`);
+        if (src[i] !== ':') err('expectedColon', k.join('.'));
         i++;
         skipInline();
         const keyPath = prefix.concat(k);
@@ -143,7 +144,7 @@ window.D2Lite = (function () {
           if (src[i] === '{') block(conn, keyPath);
         }
         skipInline();
-        if (!atStmtEnd()) err(`Unexpected ${show(src[i])}`);
+        if (!atStmtEnd()) err('unexpected', src[i]);
       }
     }
 
@@ -155,30 +156,30 @@ window.D2Lite = (function () {
         if (src[i] !== '{') { conn.label = value(); skipInline(); }
         if (src[i] === '{') block(conn, []);
       } else if (src[i] === '{') {
-        err('Missing ":" before "{"');
+        err('colonBeforeBrace');
       }
       skipInline();
-      if (src[i] === '}') err('Unexpected "}" — no block is open here');
-      if (!atStmtEnd()) err(`Unexpected ${show(src[i])}`);
+      if (src[i] === '}') err('strayBrace');
+      if (!atStmtEnd()) err('unexpected', src[i]);
     }
 
     function connectionStatement() {
       const startLine = line;
       const a = path();
-      if (!a) err(`Unexpected ${show(src[i])}`);
+      if (!a) err('unexpected', src[i]);
       skipInline();
       const o = op();
       if (!o) {
         if (src[i] === ':' || src[i] === '{' || atStmtEnd()) {
-          err(`"${a.join('.')}" is not a connection. Tables are already defined — only write connections here, like a -> b`);
+          err('notConnection', a.join('.'));
         }
-        err(`Expected ->, <-, <-> or -- after "${a.join('.')}"`);
+        err('expectedOpAfter', a.join('.'));
       }
       skipInline();
       const b = path();
-      if (!b) err(`Expected a table name after "${o}"`);
+      if (!b) err('tableAfterOp', o);
       skipInline();
-      if (op()) err('Chained connections (a -> b -> c) are not supported here — write one connection per line');
+      if (op()) err('chained');
       const conn = { a: endpoint(a), b: endpoint(b), op: o, src: null, dst: null, label: '', line: startLine };
       tail(conn);
       conns.push(conn);
@@ -188,35 +189,35 @@ window.D2Lite = (function () {
       i++; // (
       skipInline();
       const a = path();
-      if (!a) err('Expected a table name after "("');
+      if (!a) err('tableAfterParen');
       skipInline();
       const o = op();
-      if (!o) err('Expected ->, <-, <-> or --');
+      if (!o) err('expectedOp');
       skipInline();
       const b = path();
-      if (!b) err(`Expected a table name after "${o}"`);
+      if (!b) err('tableAfterOp', o);
       skipInline();
-      if (src[i] !== ')') err('Expected ")"');
+      if (src[i] !== ')') err('expectedCloseParen');
       i++;
-      if (src[i] !== '[') err('Expected [index] after ")", e.g. (a -> b)[0]');
+      if (src[i] !== '[') err('expectedIndex');
       i++;
       const s = i;
       while (/[0-9]/.test(src[i] || '')) i++;
-      if (s === i) err('Expected a number inside [ ]');
+      if (s === i) err('expectedNumber');
       const idx = Number(src.slice(s, i));
-      if (src[i] !== ']') err('Expected "]"');
+      if (src[i] !== ']') err('expectedCloseBracket');
       i++;
       const ea = endpoint(a);
       const eb = endpoint(b);
       const same = (x, y) => x.table === y.table && x.col === y.col;
       const target = conns.filter(c => same(c.a, ea) && same(c.b, eb))[idx];
-      if (!target) err(`There is no connection ${a.join('.')} ${o} ${b.join('.')} with index [${idx}] above this line`);
+      if (!target) err('noRef', `${a.join('.')} ${o} ${b.join('.')}`, idx);
       if (src[i] === '.') {
         i++;
         const k = path();
-        if (!k) err('Expected a property name after "."');
+        if (!k) err('propAfterDot');
         skipInline();
-        if (src[i] !== ':') err(`Expected ":" after "${k.join('.')}"`);
+        if (src[i] !== ':') err('expectedColon', k.join('.'));
         i++;
         skipInline();
         if (src[i] === '{') block(target, k);
@@ -226,7 +227,7 @@ window.D2Lite = (function () {
           if (src[i] === '{') block(target, k);
         }
         skipInline();
-        if (!atStmtEnd()) err(`Unexpected ${show(src[i])}`);
+        if (!atStmtEnd()) err('unexpected', src[i]);
       } else {
         tail(target);
       }
@@ -256,7 +257,7 @@ window.D2Lite = (function () {
         else connectionStatement();
       } catch (e) {
         if (!(e instanceof D2Error)) throw e;
-        errors.push({ line: e.line, msg: e.message });
+        errors.push({ line: e.line, key: e.key, args: e.args });
         recover();
       }
     }

@@ -77,6 +77,7 @@ body {
   height: 100dvh;
 }
 body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select: none; }
+body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-select: none; }
 code, kbd, pre { font-family: var(--mono); }
 code { font-size: .92em; background: var(--accent-soft); padding: .05em .35em; border-radius: 4px; }
 kbd { font-size: .85em; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 .35em; }
@@ -144,19 +145,39 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 .lvl.active .num { border-color: var(--accent); }
 @media (max-width: 1250px) { .lvl .nm { display: none; } .lvl { padding: 4px; } }
 
+.lang { display: flex; border: 1px solid var(--line-strong); border-radius: 7px; overflow: hidden; }
+.lang-btn {
+  font: 600 12px system-ui, sans-serif;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.lang-btn + .lang-btn { border-left: 1px solid var(--line-strong); }
+.lang-btn:hover { color: var(--ink); background: var(--accent-soft); }
+.lang-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
 /* ---------- layout */
 
 .layout {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(360px, 460px) 1fr;
+  grid-template-columns: var(--panel-w, 420px) 7px 1fr;
 }
+.splitter {
+  cursor: col-resize;
+  background: var(--line);
+  border-left: 3px solid var(--panel);
+  border-right: 3px solid var(--canvas);
+  touch-action: none;
+}
+.splitter:hover, .splitter:focus-visible, body.is-resizing .splitter { background: var(--accent); outline: none; }
 .panel {
   overflow: auto;
   scrollbar-color: var(--line-strong) transparent;
   background: var(--panel);
-  border-right: 1px solid var(--line);
   padding: 18px 18px 24px;
   display: flex;
   flex-direction: column;
@@ -184,7 +205,9 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 /* ---------- editor */
 
 .editor-wrap { display: flex; flex-direction: column; gap: 8px; }
-.editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.editor-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wrap-toggle { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); cursor: pointer; margin-right: auto; }
+.wrap-toggle input { margin: 0; accent-color: var(--accent); }
 .filename { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .chip {
@@ -201,6 +224,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 .chip svg { width: 30px; height: 16px; }
 
 .editor {
+  position: relative;
   display: flex;
   height: 300px;
   min-height: 140px;
@@ -224,6 +248,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   border-right: 1px solid var(--line);
   font: inherit;
 }
+.gutter > div { white-space: nowrap; }
 .gutter .err { color: var(--bad); font-weight: 700; opacity: 1; }
 .editor textarea {
   flex: 1;
@@ -238,6 +263,19 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
   font: inherit;
   white-space: pre;
   overflow: auto;
+  tab-size: 2;
+}
+.editor textarea.wrap { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+/* invisible copy of the textarea text, used to measure wrapped line heights */
+.mirror {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 2;
 }
 
@@ -467,6 +505,7 @@ button.fb-line:hover { color: var(--accent); text-decoration: underline; }
 @media (max-width: 900px) {
   body { height: auto; min-height: 100%; }
   .layout { grid-template-columns: 1fr; }
+  .splitter { display: none; }
   .panel { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; padding: 16px; }
   .stage { height: 80vh; height: 80dvh; }
   .topbar { padding: 8px 16px; gap: 10px; }

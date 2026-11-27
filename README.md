@@ -18,7 +18,8 @@ python3 -m http.server -d site 8000
 
 ## Layout
 
-- `site/levels.js`: level data (tables, rules, expected relationships)
+- `site/levels.js`: level data (tables, rules, expected relationships), in English and Swedish
+- `site/i18n.js`: UI and error text in English and Swedish
 - `site/d2.js`: a small parser for D2 connection syntax
 - `site/app.js`: the UI (drag and drop, canvas rendering, grading)
 - `site/style.css`: styles, light and dark

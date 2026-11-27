@@ -2,11 +2,14 @@
   'use strict';
 
   const D2 = window.D2Lite;
+  const I18N = window.ERD_I18N;
   const STORE_KEY = 'erd-dojo:v1';
   const CANVAS_W = 1600;
   const CANVAS_H = 1100;
   const TABLE_W = 250;
   const LINE_H = 20; // must match the editor's line-height
+  const STUB = 30;    // length of the straight piece that carries each end's symbol
+  const PANEL_W = 420;
 
   const $ = s => document.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,7 +21,23 @@
     code: $('#code'), gutter: $('#gutter'), diagnostics: $('#diagnostics'), feedback: $('#feedback'),
     chips: $('#shapeChips'), tray: $('#tray'), placeAll: $('#placeAllBtn'),
     viewport: $('#viewport'), sizer: $('#sizer'), canvas: $('#canvas'), zoomLabel: $('#zoomLabel'), wires: $('#wires'), hiddenNote: $('#hiddenNote'),
-    help: $('#helpDialog'), solution: $('#solutionDialog'), solutionCode: $('#solutionCode'), toast: $('#toast'),
+    help: $('#helpDialog'), helpBody: $('#helpBody'), solution: $('#solutionDialog'), solutionCode: $('#solutionCode'), toast: $('#toast'),
+    layout: $('#layout'), splitter: $('#splitter'), mirror: $('#mirror'), wrap: $('#wrapToggle'),
+  };
+
+  // ---------- language
+
+  let lang = 'en';
+  const t = (key, ...args) => {
+    const v = key in I18N[lang] ? I18N[lang][key] : I18N.en[key];
+    return typeof v === 'function' ? v(...args) : v;
+  };
+  // Level text fields are a string or { en, sv }.
+  const L = v => (v && typeof v === 'object' && !Array.isArray(v) ? (v[lang] ?? v.en) : v);
+  const errText = e => {
+    if (e.text) return e.text();
+    const f = I18N[lang].d2[e.key] || I18N.en.d2[e.key];
+    return f ? f(...e.args) : e.key;
   };
 
   // ---------- levels
@@ -47,7 +66,7 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* ignore */ }
   }
   function levelState(lv) {
-    if (!store.levels[lv.id]) store.levels[lv.id] = { code: lv.starter || '', pos: {}, solved: false };
+    if (!store.levels[lv.id]) store.levels[lv.id] = { code: L(lv.starter) || '', pos: {}, solved: false };
     return store.levels[lv.id];
   }
 
@@ -65,20 +84,21 @@
     el.nav.innerHTML = LEVELS.map(lv => {
       const solved = levelState(lv).solved;
       const cls = ['lvl', lv === level && 'active', solved && 'solved'].filter(Boolean).join(' ');
-      return `<button type="button" class="${cls}" data-level="${lv.id}" title="Level ${lv.id}: ${esc(lv.title)}${solved ? ' (solved)' : ''}">` +
-        `<span class="num">${solved ? '✓' : lv.id}</span><span class="nm">${esc(lv.title)}</span></button>`;
+      return `<button type="button" class="${cls}" data-level="${lv.id}" title="${esc(t('levelTitle', lv.id, L(lv.title), solved))}">` +
+        `<span class="num">${solved ? '✓' : lv.id}</span><span class="nm">${esc(L(lv.title))}</span></button>`;
     }).join('');
   }
 
   function renderBrief() {
-    el.tag.textContent = `Level ${level.id} · ${level.difficulty}`;
-    el.title.textContent = level.title;
-    el.intro.textContent = level.intro;
-    el.concept.innerHTML = level.concept;
+    const rules = L(level.rules);
+    el.tag.textContent = t('levelTag', level.id, L(level.difficulty));
+    el.title.textContent = L(level.title);
+    el.intro.textContent = L(level.intro);
+    el.concept.innerHTML = L(level.concept);
     el.rules.className = 'rules' + (level.prose ? ' prose' : '');
     el.rules.innerHTML = level.prose
-      ? level.rules.map(r => `<p>${esc(r)}</p>`).join('')
-      : `<ul>${level.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`;
+      ? rules.map(r => `<p>${esc(r)}</p>`).join('')
+      : `<ul>${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`;
   }
 
   function loadLevel(id) {
@@ -115,6 +135,7 @@
   }
 
   function renderTables() {
+    const tr = t;
     el.canvas.querySelectorAll('.tbl').forEach(n => n.remove());
     el.tray.innerHTML = '';
     tableEls = {};
@@ -132,16 +153,16 @@
         card.type = 'button';
         card.className = 'tray-card';
         card.dataset.table = t.name;
-        card.innerHTML = `<span class="tc-name">${esc(t.name)}</span><span class="tc-meta">${t.columns.length} cols</span>`;
+        card.innerHTML = `<span class="tc-name">${esc(t.name)}</span><span class="tc-meta">${esc(tr('cols', t.columns.length))}</span>`;
         card.addEventListener('pointerdown', e => startDrag(e, t.name, true));
         card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); placeDefault(t.name); } });
         el.tray.appendChild(card);
       }
     }
     if (!el.tray.children.length) {
-      el.tray.innerHTML = '<span class="tray-empty">All tables placed — drag one back here to remove it.</span>';
+      el.tray.innerHTML = `<span class="tray-empty">${esc(tr('allPlaced'))}</span>`;
     } else {
-      el.tray.insertAdjacentHTML('afterbegin', '<span class="tray-label">Tables</span>');
+      el.tray.insertAdjacentHTML('afterbegin', `<span class="tray-label">${esc(tr('tablesLabel'))}</span>`);
     }
     el.placeAll.disabled = level.tables.every(t => ls.pos[t.name]);
   }
@@ -228,7 +249,7 @@
         if (fromTray) placeDefault(name);
         else {
           const ref = target.closest('[data-ref]');
-          if (ref) insertAtCursor(ref.dataset.ref);
+          if (ref) insertAtCursor(ref.dataset.ref, true);
         }
         return;
       }
@@ -266,7 +287,7 @@
     for (const t of level.tables) {
       const p = ls.pos[t.name] || { x: t.pos[0], y: t.pos[1] };
       const n = tableEls[t.name];
-      w = Math.max(w, p.x + TABLE_W + 90); // room for self-reference loops
+      w = Math.max(w, p.x + TABLE_W + STUB + 110); // room for self-reference loops
       h = Math.max(h, p.y + (n ? n.offsetHeight : 34 + 26 * t.columns.length) + 30);
     }
     setZoom(Math.min(1, el.viewport.clientWidth / w, el.viewport.clientHeight / h));
@@ -282,8 +303,12 @@
     requestAnimationFrame(() => { drawQueued = false; draw(); });
   }
 
+  // Each end is its own shape: a short straight stub leaving the table, with the
+  // symbol drawn on it. The curved line starts where the stub ends, so the symbol
+  // never sits on a bend.
   function markerSvg(shape, x, y, dir) {
-    const g = inner => `<g transform="translate(${x} ${y}) scale(${dir} 1)">${inner}</g>`;
+    const g = inner => `<g class="marker" transform="translate(${x} ${y}) scale(${dir} 1)">` +
+      `<line x1="0" y1="0" x2="${STUB}" y2="0"/>${inner}</g>`;
     const bar = at => `<line x1="${at}" y1="-7" x2="${at}" y2="7"/>`;
     const circle = at => `<circle class="hollow" cx="${at}" cy="0" r="4.5"/>`;
     const crow = '<line x1="0" y1="-8" x2="14" y2="0"/><line x1="0" y1="8" x2="14" y2="0"/>';
@@ -318,24 +343,28 @@
     let yb = anchorY(B, c.b, self ? 0.75 : 0.5) + (c.b.col ? 0 : offset);
     if (self && Math.abs(ya - yb) < 8) yb = ya + 18;
 
+    const gap = 2 * STUB + 24; // facing sides need room for both stubs
     let x1, x2, d1, d2, c1x, c2x;
-    if (!self && A.r + 30 < B.l) { x1 = A.r; d1 = 1; x2 = B.l; d2 = -1; }
-    else if (!self && B.r + 30 < A.l) { x1 = A.l; d1 = -1; x2 = B.r; d2 = 1; }
+    if (!self && A.r + gap < B.l) { x1 = A.r; d1 = 1; x2 = B.l; d2 = -1; }
+    else if (!self && B.r + gap < A.l) { x1 = A.l; d1 = -1; x2 = B.r; d2 = 1; }
     else { x1 = A.r; x2 = B.r; d1 = 1; d2 = 1; }
 
+    // the curve runs between the outer ends of the two stubs
+    const ax = x1 + d1 * STUB;
+    const bx = x2 + d2 * STUB;
     if (d1 !== d2) {
-      const k = Math.max(40, Math.abs(x2 - x1) / 2);
-      c1x = x1 + d1 * k;
-      c2x = x2 + d2 * k;
+      const k = Math.max(24, Math.abs(bx - ax) / 2);
+      c1x = ax + d1 * k;
+      c2x = bx + d2 * k;
     } else {
-      c1x = c2x = Math.max(x1, x2) + 60 + Math.min(80, Math.abs(yb - ya) / 4);
+      c1x = c2x = Math.max(ax, bx) + 40 + Math.min(80, Math.abs(yb - ya) / 4);
     }
     const mid = {
-      x: (x1 + 3 * c1x + 3 * c2x + x2) / 8,
-      y: (ya + 3 * ya + 3 * yb + yb) / 8,
+      x: (ax + 3 * c1x + 3 * c2x + bx) / 8,
+      y: (ya + yb) / 2,
     };
     return {
-      d: `M${x1} ${ya} C${c1x} ${ya} ${c2x} ${yb} ${x2} ${yb}`,
+      d: `M${ax} ${ya} C${c1x} ${ya} ${c2x} ${yb} ${bx} ${yb}`,
       a: { x: x1, y: ya, dir: d1 }, b: { x: x2, y: yb, dir: d2 }, mid,
     };
   }
@@ -365,7 +394,7 @@
     el.wires.innerHTML = parts.join('');
     el.hiddenNote.hidden = hiddenCount === 0;
     if (hiddenCount) {
-      el.hiddenNote.textContent = `${hiddenCount} connection${hiddenCount > 1 ? 's' : ''} not drawn — place ${[...hidden].join(', ')} on the canvas.`;
+      el.hiddenNote.textContent = t('hidden', hiddenCount, [...hidden].join(', '));
     }
   }
 
@@ -391,7 +420,7 @@
       const d = lev(name.toLowerCase(), o.toLowerCase());
       if (d < bestD) { best = o; bestD = d; }
     }
-    return best ? ` — did you mean "${best}"?` : '';
+    return best ? t('didYouMean', best) : '';
   }
 
   function validate(list) {
@@ -399,12 +428,12 @@
     for (const c of list) {
       c.invalid = false;
       for (const ep of [c.a, c.b]) {
-        const t = level.tableMap[ep.table];
-        if (!t) {
-          errs.push({ line: c.line, msg: `Unknown table "${ep.table}"${suggest(ep.table, Object.keys(level.tableMap))}` });
+        const tbl = level.tableMap[ep.table];
+        if (!tbl) {
+          errs.push({ line: c.line, text: () => t('unknownTable', ep.table) + suggest(ep.table, Object.keys(level.tableMap)) });
           c.invalid = true;
-        } else if (ep.col && !t.colMap[ep.col]) {
-          errs.push({ line: c.line, msg: `Table "${t.name}" has no column "${ep.col}"${suggest(ep.col, Object.keys(t.colMap))}` });
+        } else if (ep.col && !tbl.colMap[ep.col]) {
+          errs.push({ line: c.line, text: () => t('unknownCol', tbl.name, ep.col) + suggest(ep.col, Object.keys(tbl.colMap)) });
           c.invalid = true;
         }
       }
@@ -422,18 +451,46 @@
     draw();
   }
 
+  // Line numbers. With wrapping on, one code line can take several visual rows,
+  // so each line is measured in a hidden mirror of the textarea.
+  let wrapOn = true;
+  let lineTops = [];
   function renderGutter() {
-    const count = el.code.value.split('\n').length;
+    const lines = el.code.value.split('\n');
     const bad = new Set(errors.map(e => e.line));
+    let heights = null;
+    if (wrapOn) {
+      el.mirror.style.width = Math.max(0, el.code.clientWidth - 24) + 'px'; // minus textarea padding
+      el.mirror.innerHTML = lines.map(l => `<div>${esc(l) || '&#8203;'}</div>`).join('');
+      heights = Array.from(el.mirror.children, d => d.offsetHeight || LINE_H);
+      el.mirror.innerHTML = '';
+    }
     let html = '';
-    for (let i = 1; i <= count; i++) html += (bad.has(i) ? `<span class="err">${i}</span>` : i) + '\n';
-    el.gutter.innerHTML = html + '\n\n';
+    let top = 0;
+    lineTops = [];
+    lines.forEach((_, i) => {
+      const h = heights ? heights[i] : LINE_H;
+      lineTops.push(top);
+      top += h;
+      html += `<div${bad.has(i + 1) ? ' class="err"' : ''} style="height:${h}px">${i + 1}</div>`;
+    });
+    el.gutter.innerHTML = html + '<div style="height:80px"></div>';
     el.gutter.scrollTop = el.code.scrollTop;
+  }
+
+  function setWrap(on) {
+    wrapOn = on;
+    el.wrap.checked = on;
+    el.code.setAttribute('wrap', on ? 'soft' : 'off');
+    el.code.classList.toggle('wrap', on);
+    store.wrap = on;
+    saveStore();
+    renderGutter();
   }
 
   function renderDiagnostics() {
     el.diagnostics.innerHTML = errors.map(e =>
-      `<button type="button" class="diag" data-line="${e.line}"><span class="ln">Line ${e.line}</span>${esc(e.msg)}</button>`).join('');
+      `<button type="button" class="diag" data-line="${e.line}"><span class="ln">${esc(t('line', e.line))}</span>${esc(errText(e))}</button>`).join('');
   }
 
   function goToLine(n) {
@@ -442,17 +499,27 @@
     for (let i = 0; i < n - 1 && i < lines.length; i++) pos += lines[i].length + 1;
     el.code.focus();
     el.code.setSelectionRange(pos, pos + (lines[n - 1] || '').length);
-    el.code.scrollTop = Math.max(0, (n - 3) * LINE_H);
+    el.code.scrollTop = Math.max(0, (lineTops[n - 1] || 0) - 2 * LINE_H);
   }
 
+  // spaced: put a space before the text if it would glue onto a word, and one
+  // after it, so clicking two names in a row gives "a b " instead of "ab".
   let editorTouched = false;
-  function insertAtCursor(text) {
+  function insertAtCursor(text, spaced) {
     const ta = el.code;
     if (!editorTouched) {
       ta.setSelectionRange(ta.value.length, ta.value.length);
       editorTouched = true;
     }
-    ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    if (spaced) {
+      const prev = ta.value[start - 1];
+      const next = ta.value[end];
+      if (prev !== undefined && !/[\s([{.]/.test(prev)) text = ' ' + text;
+      if (next === undefined || !/[ \t]/.test(next)) text += ' ';
+    }
+    ta.setRangeText(text, start, end, 'end');
     ta.focus();
     onCodeChange();
   }
@@ -500,7 +567,7 @@
     const ta = c.a.table, tb = c.b.table;
     const cands = level.rels.filter(r => (r.child === ta && r.parent === tb) || (r.child === tb && r.parent === ta));
     if (!cands.length) {
-      return { error: ta === tb ? `${ta} doesn't reference itself in this schema.` : `There is no relationship between ${ta} and ${tb} in this schema.` };
+      return { error: ta === tb ? t('noSelf', ta) : t('noRel', ta, tb) };
     }
     const fits = [];
     for (const r of cands) {
@@ -517,19 +584,13 @@
     if (!fits.length) {
       if (cands.length === 1) {
         const r = cands[0];
-        return { error: `This connects the wrong columns. ${r.child} references ${r.parent} through its foreign key ${r.child}.${r.fk}, which points at ${r.parent}.${r.pk}.` };
+        return { error: t('wrongCols', r.child, r.fk, r.parent, r.pk) };
       }
-      return { error: `These columns don't match any relationship between ${ta} and ${tb}. Connect a foreign key column to the key it references.` };
+      return { error: t('colsNoMatch', ta, tb) };
     }
-    if (ta === tb) {
-      return { error: `${ta} references itself, so connect the specific columns on both ends (${ta}.column -> ${ta}.column) to make clear which end is which.` };
-    }
-    return { error: `${ta} and ${tb} are linked by more than one relationship. Connect the specific columns (table.column) so it's clear which one this line is.` };
+    if (ta === tb) return { error: t('selfNeedsCols', ta) };
+    return { error: t('parallelNeedsCols', ta, tb) };
   }
-
-  const SHAPE_WORDS = {
-    'cf-one': 'zero or one', 'cf-one-required': 'exactly one', 'cf-many': 'zero or more', 'cf-many-required': 'one or more',
-  };
 
   function endName(rel, which) {
     if (rel.child !== rel.parent) return which === 'child' ? rel.child : rel.parent;
@@ -541,13 +602,12 @@
     if (actual === expected) return null;
     const where = esc(endName(rel, which));
     if (!D2.isCrowsFoot(actual)) {
-      const what = actual === 'none' ? 'has no marker' : `has a plain “${esc(actual)}” arrowhead`;
-      return `The <b>${where}</b> end ${what}. It needs a crow's foot shape (cf-one, cf-one-required, cf-many or cf-many-required).`;
+      return actual === 'none' ? t('noMarker', where) : t('plainArrow', where, esc(actual));
     }
     const here = level.tableMap[which === 'child' ? rel.child : rel.parent];
     const other = level.tableMap[which === 'child' ? rel.parent : rel.child];
-    const q = (which === 'child' ? rel.childQ : rel.parentQ) || `For one ${other.one}, how many ${here.name} can there be`;
-    return `The marker at the <b>${where}</b> end (${SHAPE_WORDS[actual]}) is off. ${esc(q)} — and is zero allowed?`;
+    const q = L(which === 'child' ? rel.childQ : rel.parentQ) || t('defaultQ', L(other.one), here.name);
+    return t('wrongMarker', where, t('shapeWords')[actual], esc(q));
   }
 
   function check() {
@@ -558,7 +618,7 @@
       if (m.error) { results.push({ ok: false, msgs: [esc(m.error)] }); return; }
       const { rel, aIsChild } = m;
       if (matched.has(rel)) {
-        results.push({ ok: false, msgs: [`This relationship is already drawn on line ${conns[matched.get(rel)].line}.`] });
+        results.push({ ok: false, msgs: [t('alreadyDrawn', conns[matched.get(rel)].line)] });
         return;
       }
       matched.set(rel, idx);
@@ -568,7 +628,7 @@
       let msgs;
       if (childShape !== rel.childEnd && parentShape !== rel.parentEnd &&
           childShape === rel.parentEnd && parentShape === rel.childEnd) {
-        msgs = ['The two markers are swapped. Remember: a marker counts the table it sits <em>next to</em>.'];
+        msgs = [t('swapped')];
       } else {
         msgs = [endMsg(rel, 'child', childShape), endMsg(rel, 'parent', parentShape)].filter(Boolean);
       }
@@ -585,11 +645,11 @@
   function runCheck() {
     el.feedback.hidden = false;
     if (errors.length) {
-      el.feedback.innerHTML = '<div class="fb-summary bad">Fix the errors in the editor first.</div>';
+      el.feedback.innerHTML = `<div class="fb-summary bad">${esc(t('fixFirst'))}</div>`;
       return;
     }
     if (!conns.length) {
-      el.feedback.innerHTML = '<div class="fb-summary bad">Write at least one connection first.</div>';
+      el.feedback.innerHTML = `<div class="fb-summary bad">${esc(t('writeOne'))}</div>`;
       return;
     }
     const { results, missing } = check();
@@ -601,22 +661,22 @@
     const solved = correct === total && missing === 0 && results.length === total;
     const items = results.map((r, i) => {
       const c = conns[i];
-      const body = r.ok ? 'Correct.' : r.msgs.join('<br>');
-      return `<li class="${r.ok ? 'ok' : 'bad'}"><button type="button" class="fb-line" data-line="${c.line}">Line ${c.line}</button>` +
+      const body = r.ok ? t('correct') : r.msgs.join('<br>');
+      return `<li class="${r.ok ? 'ok' : 'bad'}"><button type="button" class="fb-line" data-line="${c.line}">${esc(t('line', c.line))}</button>` +
         `<code>${esc(connText(c))}</code><div class="fb-msg">${body}</div></li>`;
     });
     if (missing > 0) {
-      items.push(`<li class="missing"><span class="fb-line">Missing</span><div class="fb-msg">${missing} relationship${missing > 1 ? 's are' : ' is'} not drawn yet. Every foreign key is one relationship.</div></li>`);
+      items.push(`<li class="missing"><span class="fb-line">${esc(t('missingTag'))}</span><div class="fb-msg">${esc(t('missing', missing))}</div></li>`);
     }
 
     let summary;
     if (solved) {
       const next = LEVELS.find(l => l.id === level.id + 1);
-      summary = `<div class="fb-summary ok"><strong>Level complete!</strong> All ${total} relationships are correct.` +
-        (next ? ` <button type="button" class="btn primary small" data-next="${next.id}">Next: ${esc(next.title)} →</button>` : ' That was the last level — nicely done.') + '</div>';
+      summary = `<div class="fb-summary ok">${t('complete', total)}` +
+        (next ? ` <button type="button" class="btn primary small" data-next="${next.id}">${esc(t('next', L(next.title)))}</button>` : esc(t('lastLevel'))) + '</div>';
       if (!ls.solved) { ls.solved = true; saveStore(); renderNav(); }
     } else {
-      summary = `<div class="fb-summary bad">${correct} of ${total} relationships correct.</div>`;
+      summary = `<div class="fb-summary bad">${esc(t('score', correct, total))}</div>`;
     }
     el.feedback.innerHTML = summary + `<ul class="fb-list">${items.join('')}</ul>`;
   }
@@ -637,13 +697,13 @@
 
   function solutionD2(lv) {
     return lv.rels.map(r =>
-      `${r.child}.${r.fk} -> ${r.parent}.${r.pk}: ${r.label} {\n` +
+      `${r.child}.${r.fk} -> ${r.parent}.${r.pk}: ${L(r.label)} {\n` +
       `  source-arrowhead.shape: ${r.childEnd}\n` +
       `  target-arrowhead.shape: ${r.parentEnd}\n}`).join('\n\n') + '\n';
   }
 
   function fullD2() {
-    return `# Level ${level.id}: ${level.title}\ndirection: right\n\n${tablesD2(level)}\n\n# Connections\n${el.code.value.trim()}\n`;
+    return `${t('d2Level', level.id, L(level.title))}\ndirection: right\n\n${tablesD2(level)}\n\n${t('d2Connections')}\n${el.code.value.trim()}\n`;
   }
 
   async function copyText(text, msg) {
@@ -679,19 +739,97 @@
 
   function legendSvg(shape) {
     return `<rect class="ent" x="-6" y="2.5" width="13" height="19" rx="2"/>` +
-      `<g class="wire"><path class="line" d="M7 12 H90"/>${markerSvg(shape, 7, 12, 1)}</g>`;
+      `<g class="wire"><path class="line" d="M${7 + STUB} 12 H90"/>${markerSvg(shape, 7, 12, 1)}</g>`;
+  }
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-title]').forEach(n => { n.title = t(n.dataset.i18nTitle); });
+    document.querySelectorAll('[data-i18n-aria]').forEach(n => { n.setAttribute('aria-label', t(n.dataset.i18nAria)); });
+    document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+
+    el.helpBody.innerHTML = I18N[lang].helpHtml;
+    el.helpBody.querySelectorAll('[data-legend]').forEach(s => { s.innerHTML = legendSvg(s.dataset.legend); });
+
+    const words = t('shapeWords');
+    el.chips.innerHTML = D2.CROWS_FOOT.map(s =>
+      `<button type="button" class="chip" data-shape="${s}" title="${esc(t('insertShape', s, words[s]))}">` +
+      `<svg viewBox="-8 0 52 24" aria-hidden="true">${legendSvg(s)}</svg><span>${s.replace('cf-', '')}</span></button>`).join('');
+
+    if (level) {
+      renderNav();
+      renderBrief();
+      renderTables();
+      renderDiagnostics();
+      draw();
+      if (!el.feedback.hidden) runCheck();
+    }
+  }
+
+  function setLang(l) {
+    lang = I18N[l] ? l : 'en';
+    store.lang = lang;
+    saveStore();
+    applyLang();
+  }
+
+  // ---------- resizable left panel
+
+  let panelW = PANEL_W;
+  function setPanelW(w) {
+    const max = Math.max(320, window.innerWidth - 360);
+    panelW = Math.round(clamp(w, 300, max));
+    el.layout.style.setProperty('--panel-w', panelW + 'px');
+  }
+
+  function initSplitter() {
+    const sp = el.splitter;
+    sp.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      sp.setPointerCapture(e.pointerId);
+      document.body.classList.add('is-resizing');
+      const left = el.layout.getBoundingClientRect().left;
+      const move = ev => setPanelW(ev.clientX - left);
+      const up = () => {
+        sp.removeEventListener('pointermove', move);
+        sp.removeEventListener('pointerup', up);
+        sp.removeEventListener('pointercancel', up);
+        document.body.classList.remove('is-resizing');
+        store.panelW = panelW;
+        saveStore();
+      };
+      sp.addEventListener('pointermove', move);
+      sp.addEventListener('pointerup', up);
+      sp.addEventListener('pointercancel', up);
+    });
+    sp.addEventListener('dblclick', () => { setPanelW(PANEL_W); store.panelW = panelW; saveStore(); });
+    sp.addEventListener('keydown', e => {
+      const step = e.shiftKey ? 60 : 20;
+      if (e.key === 'ArrowLeft') setPanelW(panelW - step);
+      else if (e.key === 'ArrowRight') setPanelW(panelW + step);
+      else return;
+      e.preventDefault();
+      store.panelW = panelW;
+      saveStore();
+    });
+    window.addEventListener('resize', () => setPanelW(store.panelW || panelW));
+    setPanelW(store.panelW || PANEL_W);
   }
 
   function init() {
-    document.querySelectorAll('[data-legend]').forEach(s => { s.innerHTML = legendSvg(s.dataset.legend); });
+    lang = store.lang && I18N[store.lang] ? store.lang
+      : (navigator.language || '').toLowerCase().startsWith('sv') ? 'sv' : 'en';
+    applyLang();
+    initSplitter();
 
-    el.chips.innerHTML = D2.CROWS_FOOT.map(s =>
-      `<button type="button" class="chip" data-shape="${s}" title="Insert ${s} (${SHAPE_WORDS[s]})">` +
-      `<svg viewBox="-8 0 52 24" aria-hidden="true">${legendSvg(s)}</svg><span>${s.replace('cf-', '')}</span></button>`).join('');
+    document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => setLang(b.dataset.lang)));
+
     el.chips.addEventListener('mousedown', e => e.preventDefault()); // keep textarea focus/selection
     el.chips.addEventListener('click', e => {
       const b = e.target.closest('[data-shape]');
-      if (b) insertAtCursor(b.dataset.shape);
+      if (b) insertAtCursor(b.dataset.shape, true);
     });
 
     el.nav.addEventListener('click', e => {
@@ -703,6 +841,14 @@
     el.code.addEventListener('focus', () => { editorTouched = true; });
     el.code.addEventListener('keydown', onEditorKey);
     el.code.addEventListener('scroll', () => { el.gutter.scrollTop = el.code.scrollTop; });
+    el.wrap.addEventListener('change', () => setWrap(el.wrap.checked));
+    if (window.ResizeObserver) {
+      let lastW = 0;
+      new ResizeObserver(() => {
+        const w = el.code.clientWidth;
+        if (w !== lastW) { lastW = w; if (wrapOn) renderGutter(); }
+      }).observe(el.code);
+    }
 
     const lineJump = e => {
       const b = e.target.closest('button[data-line]');
@@ -720,25 +866,26 @@
       const ta = el.code;
       const before = ta.value.slice(0, ta.selectionStart);
       const lead = before && !before.endsWith('\n') ? '\n' : '';
-      insertAtCursor(`${lead}a -> b: label {\n  source-arrowhead.shape: cf-\n  target-arrowhead.shape: cf-\n}\n`);
+      const label = lang === 'sv' ? 'etikett' : 'label';
+      insertAtCursor(`${lead}a -> b: ${label} {\n  source-arrowhead.shape: cf-\n  target-arrowhead.shape: cf-\n}\n`);
     });
-    $('#exportBtn').addEventListener('click', () => copyText(fullD2(), 'Full D2 copied to clipboard'));
+    $('#exportBtn').addEventListener('click', () => copyText(fullD2(), t('copiedD2')));
     $('#helpBtn').addEventListener('click', () => openDialog(el.help));
     $('#solutionBtn').addEventListener('click', () => {
       el.solutionCode.textContent = solutionD2(level);
       openDialog(el.solution);
     });
-    $('#copySolutionBtn').addEventListener('click', () => copyText(solutionD2(level), 'Solution copied'));
+    $('#copySolutionBtn').addEventListener('click', () => copyText(solutionD2(level), t('copiedSolution')));
     $('#loadSolutionBtn').addEventListener('click', () => {
-      if (el.code.value.trim() && !confirm('Replace your connections with the solution?')) return;
+      if (el.code.value.trim() && !confirm(t('confirmLoad'))) return;
       el.code.value = solutionD2(level);
       el.solution.close();
       placeAll();
       onCodeChange();
     });
     $('#resetBtn').addEventListener('click', () => {
-      if (!confirm('Reset this level? Your connections and table positions will be cleared.')) return;
-      ls.code = level.starter || '';
+      if (!confirm(t('confirmReset'))) return;
+      ls.code = L(level.starter) || '';
       ls.pos = {};
       saveStore();
       loadLevel(level.id);
@@ -753,7 +900,9 @@
       d.addEventListener('click', e => { if (e.target === d) d.close(); });
     }
 
+    wrapOn = store.wrap !== false;
     loadLevel(store.current || 1);
+    setWrap(wrapOn);
     if (!store.seenHelp) {
       store.seenHelp = true;
       saveStore();
