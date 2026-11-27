@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ERD Dojo</title>
+  <meta name="description" content="Practice drawing ER diagrams in crow's foot notation by writing D2 connections.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%232f6fdf' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M4 16h24M4 6l12 10M4 26l12-10M22 8v16'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 16h24M4 6l12 10M4 26l12-10M22 8v16"/></g></svg>
+      <span>ERD Dojo</span>
+    </div>
+    <nav id="levelNav" class="level-nav" aria-label="Levels"></nav>
+    <button id="helpBtn" class="btn ghost" type="button">Notation guide</button>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <section class="brief">
+        <div class="level-tag" id="levelTag"></div>
+        <h1 id="levelTitle"></h1>
+        <p id="levelIntro" class="intro"></p>
+        <div id="levelConcept" class="concept"></div>
+        <h2 class="subhead">Business rules</h2>
+        <div id="levelRules" class="rules"></div>
+      </section>
+
+      <section class="editor-wrap">
+        <div class="editor-head">
+          <span class="filename">connections.d2</span>
+          <div class="chips" id="shapeChips" aria-label="Insert arrowhead shape"></div>
+        </div>
+        <div class="editor">
+          <pre id="gutter" class="gutter" aria-hidden="true"></pre>
+          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="D2 connections"></textarea>
+        </div>
+        <div id="diagnostics" class="diagnostics" aria-live="polite"></div>
+        <div class="actions">
+          <button id="checkBtn" class="btn primary" type="button" title="Ctrl + Enter">Check</button>
+          <button id="templateBtn" class="btn" type="button">Insert template</button>
+          <button id="exportBtn" class="btn" type="button">Copy full D2</button>
+          <span class="spacer"></span>
+          <button id="solutionBtn" class="btn ghost" type="button">Solution</button>
+          <button id="resetBtn" class="btn ghost" type="button">Reset</button>
+        </div>
+        <div id="feedback" class="feedback" aria-live="polite" hidden></div>
+      </section>
+    </aside>
+
+    <section class="stage">
+      <div class="tray-bar">
+        <div id="tray" class="tray"></div>
+        <button id="placeAllBtn" class="btn small" type="button">Place all</button>
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button id="zoomOut" class="btn small" type="button" aria-label="Zoom out">−</button>
+          <span id="zoomLabel" class="zoom-label">100%</span>
+          <button id="zoomIn" class="btn small" type="button" aria-label="Zoom in">+</button>
+          <button id="zoomFit" class="btn small" type="button">Fit</button>
+        </div>
+      </div>
+      <div id="viewport" class="viewport">
+        <div id="sizer" class="sizer">
+          <div id="canvas" class="canvas">
+            <svg id="wires" class="wires" xmlns="http://www.w3.org/2000/svg"></svg>
+          </div>
+        </div>
+      </div>
+      <div id="hiddenNote" class="hidden-note" hidden></div>
+    </section>
+  </main>
+
+  <dialog id="helpDialog" class="dialog">
+    <form method="dialog" class="dialog-close"><button class="btn ghost" aria-label="Close">✕</button></form>
+    <h2>How this works</h2>
+    <ol class="steps">
+      <li>Read the <strong>business rules</strong> of the level.</li>
+      <li><strong>Drag the tables</strong> from the tray onto the canvas (or click one to drop it in place). Drag a table back to the tray to remove it.</li>
+      <li><strong>Write the connections in D2.</strong> The canvas draws them as you type. Click a table or column on the canvas to insert its name.</li>
+      <li>Press <strong>Check</strong> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>).</li>
+    </ol>
+
+    <h2>Reading crow's foot markers</h2>
+    <p>Each end of a line has two symbols. The one <em>closest to the table</em> is the <strong>maximum</strong> (a bar = one, a crow's foot = many). The one <em>further out</em> is the <strong>minimum</strong> (a circle = zero, a bar = one).</p>
+    <table class="legend">
+      <thead><tr><th>Marker</th><th>D2 shape</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><svg class="legend-svg" data-legend="cf-one" viewBox="-8 0 98 24"></svg></td><td><code>cf-one</code></td><td>zero or one</td></tr>
+        <tr><td><svg class="legend-svg" data-legend="cf-one-required" viewBox="-8 0 98 24"></svg></td><td><code>cf-one-required</code></td><td>exactly one</td></tr>
+        <tr><td><svg class="legend-svg" data-legend="cf-many" viewBox="-8 0 98 24"></svg></td><td><code>cf-many</code></td><td>zero or more</td></tr>
+        <tr><td><svg class="legend-svg" data-legend="cf-many-required" viewBox="-8 0 98 24"></svg></td><td><code>cf-many-required</code></td><td>one or more</td></tr>
+      </tbody>
+    </table>
+    <p><strong>Which end gets which marker?</strong> A marker counts the table it sits next to. To pick the marker next to table <em>A</em>, ask: <em>“for one row of B, how many rows of A can there be — and is zero allowed?”</em></p>
+    <p>Example: <em>each book has exactly one publisher; a publisher can publish any number of books, including none.</em></p>
+    <pre class="code-sample">books.publisher_id -> publishers.id: published by {
+  source-arrowhead.shape: cf-many          # next to books
+  target-arrowhead.shape: cf-one-required  # next to publishers
+}</pre>
+
+    <h2>D2 syntax you can use</h2>
+    <ul class="syntax">
+      <li><code>a -> b</code> or <code>a.column -> b.column</code>. The direction doesn't matter for grading, only which marker ends up next to which table. <code>source-arrowhead</code> is the left side, <code>target-arrowhead</code> the right side.</li>
+      <li>An optional label after the colon: <code>a -> b: places {…}</code></li>
+      <li>Properties on one line: <code>a -> b: {source-arrowhead.shape: cf-one; target-arrowhead.shape: cf-many}</code></li>
+      <li>Nested form: <code>source-arrowhead: {shape: cf-one}</code></li>
+      <li>Referencing a connection later: <code>(a -> b)[0].target-arrowhead.shape: cf-many</code></li>
+      <li>Comments start with <code>#</code>.</li>
+    </ul>
+    <p class="muted">The tables are predefined. <strong>Copy full D2</strong> gives you a complete diagram (tables + your connections) you can render with the <code>d2</code> CLI or at <a href="https://play.d2lang.com" target="_blank" rel="noopener">play.d2lang.com</a>.</p>
+  </dialog>
+
+  <dialog id="solutionDialog" class="dialog">
+    <form method="dialog" class="dialog-close"><button class="btn ghost" aria-label="Close">✕</button></form>
+    <h2>Solution</h2>
+    <p class="muted">Any connection direction and label is accepted, as long as each marker sits next to the right table.</p>
+    <pre id="solutionCode" class="code-sample"></pre>
+    <div class="actions">
+      <button id="loadSolutionBtn" class="btn primary" type="button">Load into editor</button>
+      <button id="copySolutionBtn" class="btn" type="button">Copy</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="levels.js"></script>
+  <script src="d2.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
